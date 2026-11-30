@@ -158,13 +158,14 @@ async function pendingTransitions(page){
         await openCase(page);
         assert.notEqual(await page.evaluate(()=>me.telemetry_session),backlog[0].session);
         await go(page,'confirm');
-        const third=await pendingTransitions(page);
-        assert.equal(third.length,1);
+        const third=(await pendingTransitions(page)).sort((a,b)=>a.seq-b.seq);
+        assert.deepEqual(third.map(event=>event.section),['final','confirm']);
+        assert.ok(third.every(event=>event.session!==backlog[0].session));
         await page.locator('#submit').click();
         await page.locator('#work-confirm-accept').click();
         await page.waitForFunction(()=>work.application.state==='submitted');
         const result=await view();
-        assert.equal(result.events.filter(row=>row.client_key===third[0].key).length,1);
+        for(const event of third)assert.equal(result.events.filter(row=>row.client_key===event.key).length,1);
         assert.equal(result.navigation.milestones.filter(m=>m.kind==='submit').length,1);
         assert.equal(result.snapshots.filter(snapshot=>snapshot.kind==='submit').length,1);
         assert.equal(result.navigation.visits.filter(visit=>visit.section==='confirm').at(-1).end_reason,'submit_confirmed');

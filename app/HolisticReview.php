@@ -43,6 +43,11 @@ final class HolisticReview {
             $scores[$d['id']]=['level'=>$level['name'],'score'=>(float)$level['score'],'reason'=>trim($reason)?:$level['description']];
         }return $scores;
     }
+    public static function evidencePassages(string $answer): array {
+        $passages=preg_split('/(?:\R+|(?<=[.!?])[^\S\r\n]+)/u',$answer)?:[$answer];
+        $passages=array_values(array_filter(array_map('trim',$passages),fn(string $passage): bool=>$passage!==''));
+        return $passages?:[$answer];
+    }
     public static function questionResults(array $submitted,array $payload,bool $manual): array {
         $ids=array_column($payload['question_answers'],'source_id');
         demand(count($submitted)===count($ids)&&!array_diff(array_keys($submitted),$ids),'Her soru için geri bildirim ve rubrik puanları gerekli');$out=[];
@@ -50,7 +55,21 @@ final class HolisticReview {
             $feedback=self::text($item['feedback']??null);demand(mb_strlen($feedback)<=5000,'Soru geri bildirimi en fazla 5000 karakter olmalı');
             demand(is_array($item['scores']??null),'Soru puanları eksik');
             if($manual)$scores=self::manualScores($item['scores'],$payload['rubric']);
-            else{Rules::scores($item,$payload['rubric'],[$id=>$q['answer']]);$scores=$item['scores'];$texts=[$feedback];foreach($scores as $score){demand(mb_strlen($score['reason'])<=2500,'Ölçüt gerekçesi çok uzun');$texts[]=$score['reason'];}Review::answerPresence($texts,[$id=>$q['answer']]);}
+            else{
+                $passages=self::evidencePassages($q['answer']);
+                foreach($item['scores'] as &$score){
+                    if(!is_array($score)||!array_key_exists('evidence_passage',$score))continue;
+                    $number=$score['evidence_passage'];
+                    demand(is_int($number)&&$number>=1&&$number<=count($passages),'AI bu yanıt için geçerli bir kanıt bölümü seçmedi. Tekrar deneyin veya puanı elle girin.',502);
+                    $score['quote']=$passages[$number-1];
+                    unset($score['evidence_passage']);
+                }
+                unset($score);
+                Rules::scores($item,$payload['rubric'],[$id=>$q['answer']]);
+                $scores=$item['scores'];$texts=[$feedback];
+                foreach($scores as $score){demand(mb_strlen($score['reason'])<=2500,'Ölçüt gerekçesi çok uzun');$texts[]=$score['reason'];}
+                Review::answerPresence($texts,[$id=>$q['answer']]);
+            }
             $out[$id]=['feedback'=>$feedback,'scores'=>$scores];
         }return $out;
     }
